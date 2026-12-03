@@ -56,6 +56,68 @@ local function typed_map(values, types)
 end
 local function valid(candidate)
   local opts = candidate.options or {}
+  local layout = (candidate.formatting or {}).lualine
+  if layout ~= nil then
+    if
+      type(layout) ~= "table"
+      or not typed_map(layout, {
+        sections = "table",
+        padding_left = "number",
+        padding_right = "number",
+        component_separator_left = "string",
+        component_separator_right = "string",
+        section_separator_left = "string",
+        section_separator_right = "string",
+      })
+    then
+      return false
+    end
+    for section, components in pairs(layout.sections or {}) do
+      if
+        type(section) ~= "string"
+        or not section:match("^[abcxyz]$")
+        or type(components) ~= "table"
+        or not vim.islist(components)
+      then
+        return false
+      end
+      for _, component in ipairs(components) do
+        if type(component) ~= "string" then
+          return false
+        end
+      end
+    end
+  end
+  if opts.dashboard ~= nil then
+    if type(opts.dashboard) ~= "table" then
+      return false
+    end
+    local header = opts.dashboard.header or {}
+    if
+      type(header) ~= "table"
+      or (header.mode ~= nil and not vim.tbl_contains({ "animated", "static", "solid" }, header.mode))
+    then
+      return false
+    end
+    if header.color ~= nil and type(header.color) ~= "string" then
+      return false
+    end
+    if header.gradient ~= nil and header.gradient ~= "spectrum" then
+      if
+        type(header.gradient) ~= "table"
+        or not vim.islist(header.gradient)
+        or #header.gradient < 2
+        or #header.gradient > 256
+      then
+        return false
+      end
+      for _, value in ipairs(header.gradient) do
+        if type(value) ~= "string" then
+          return false
+        end
+      end
+    end
+  end
   if
     not typed_map(opts.options, option_types)
     or not typed_map(opts.globals, { autoformat = "boolean", snacks_animate = "boolean" })
@@ -82,6 +144,14 @@ local function valid(candidate)
       if type(key) ~= "string" or not key:match("^[@%w_][%w_.@:-]*$") or not typed_map(fields, style_types) then
         return false
       end
+    end
+  end
+  if type(opts.color_group_links or {}) ~= "table" then
+    return false
+  end
+  for name, target in pairs(opts.color_group_links or {}) do
+    if type(name) ~= "string" or type(target) ~= "string" then
+      return false
     end
   end
   local function icons(values, depth)
@@ -153,6 +223,51 @@ local function read()
   return cached
 end
 
+-- Independent plugin providers read their own branch during normal plugin setup.
+M.provider_icons = {
+  mini = true,
+  lualine = true,
+  dashboard = true,
+  snacks = true,
+  gitsigns = true,
+  lazy = true,
+  noice = true,
+  bufferline = true,
+  todo = true,
+  which_key = true,
+  trouble = true,
+  neotest = true,
+  grug_far = true,
+  render_markdown = true,
+  fillchars = true,
+  crates = true,
+  venv_selector = true,
+}
+function M.icon(path, fallback)
+  local icons = (read().options or {}).icons or {}
+  return vim.tbl_get(icons, unpack(path)) or fallback
+end
+
+function M.frames(values)
+  local frames = {}
+  for index, glyph in pairs(values) do
+    local i = tonumber(index)
+    if i and i >= 1 and i % 1 == 0 then
+      frames[i] = glyph
+    end
+  end
+  return frames
+end
+
+function M.lazy_icons()
+  local values = M.icon({ "lazy" })
+  if values and values.list then
+    values = vim.deepcopy(values)
+    values.list = M.frames(values.list)
+  end
+  return values
+end
+
 function M.options()
   local prefs = read().options or {}
   for key, value in pairs(prefs.options or {}) do
@@ -192,10 +307,34 @@ function M.options()
     original_diagnostics = original_diagnostics or vim.deepcopy(vim.diagnostic.config())
     vim.diagnostic.config(vim.tbl_deep_extend("force", vim.deepcopy(original_diagnostics), prefs.diagnostics))
   end
+  local fillchars = (prefs.icons or {}).fillchars
+  if fillchars or M.original_fillchars then
+    M.original_fillchars = M.original_fillchars or vim.opt.fillchars:get()
+    local chars = vim.tbl_extend("force", M.original_fillchars, fillchars or {})
+    pcall(function()
+      vim.opt.fillchars = chars
+    end)
+  end
   local lazy = rawget(_G, "LazyVim")
   if lazy and lazy.config and lazy.config.icons then
     M.original_icons = M.original_icons or vim.deepcopy(lazy.config.icons)
-    lazy.config.icons = vim.tbl_deep_extend("force", vim.deepcopy(M.original_icons), prefs.icons or {})
+    local icons = vim.deepcopy(M.original_icons)
+    for key, fields in pairs(prefs.icons or {}) do
+      -- Provider-specific settings belong to the provider's own options.
+      if icons[key] and type(fields) == "table" then
+        for name, glyph in pairs(fields) do
+          local sign = icons[key][name]
+          if key == "dap" and type(sign) == "table" and type(glyph) == "string" then
+            sign[1] = glyph
+          else
+            icons[key][name] = glyph
+          end
+        end
+      elseif not M.provider_icons[key] then
+        icons[key] = vim.deepcopy(fields)
+      end
+    end
+    lazy.config.icons = icons
   end
   return prefs
 end
@@ -213,22 +352,53 @@ function M.highlights()
     end
   end
   for key, old in pairs(original_highlights) do
+    -- A newly configured group can link to one changed by the previous generation.
+    -- Restore the full baseline before reading any new native definitions.
+    pcall(vim.api.nvim_set_hl, 0, key, old)
     if desired[key] == nil then
-      pcall(vim.api.nvim_set_hl, 0, key, old.saved)
       original_highlights[key] = nil
     end
   end
-  for key, fields in pairs(desired) do
+  for key in pairs(desired) do
     if not original_highlights[key] then
-      original_highlights[key] = {
-        saved = vim.api.nvim_get_hl(0, { name = key, link = true }),
-        base = vim.api.nvim_get_hl(0, { name = key, link = false }),
-      }
+      original_highlights[key] = vim.api.nvim_get_hl(0, { name = key, link = true })
     end
-    local base = fields.link and {} or original_highlights[key].base
-    local merged = vim.tbl_extend("force", base, fields)
-    pcall(vim.api.nvim_set_hl, 0, key, merged)
   end
+  local names, visited = {}, {}
+  for key in pairs(desired) do
+    names[key:lower()] = key
+  end
+  -- A partial style on a linked group inherits the configured target's other
+  -- fields, also when an unconfigured link sits between them.
+  local function apply(name)
+    local folded = name:lower()
+    if visited[folded] then
+      return
+    end
+    visited[folded] = true
+    local key = names[folded] or name
+    local saved = original_highlights[key] or vim.api.nvim_get_hl(0, { name = key, link = true })
+    local fields = desired[key]
+    local target = (fields and fields.link) or saved.link
+    if target then
+      apply(target)
+    end
+    if fields then
+      local inherited = (prefs.color_group_links or {})[key]
+      if not inherited or inherited ~= saved.link then
+        local base = fields.link and {} or vim.api.nvim_get_hl(0, { name = key, link = false })
+        pcall(vim.api.nvim_set_hl, 0, key, vim.tbl_extend("force", base, fields))
+      end
+    end
+  end
+  for key in pairs(desired) do
+    apply(key)
+  end
+end
+
+function M.dashboard()
+  local dashboard = (read().options or {}).dashboard or {}
+  return dashboard.header or {}
 end
 
 function M.theme(opts)
@@ -254,6 +424,10 @@ function M.refresh()
   local lualine = package.loaded.lualine
   if lualine and M.lualine_builder then
     lualine.setup(M.lualine_builder())
+  end
+  local dashboard = package.loaded["snacks.dashboard"]
+  if dashboard and dashboard.update then
+    dashboard.update()
   end
 end
 

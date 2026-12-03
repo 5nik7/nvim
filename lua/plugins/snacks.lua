@@ -1,3 +1,27 @@
+---@param item snacks.picker.Item
+local function colorscheme_available(item)
+  if item.text == "dots-pywal16" then
+    local snapshot = require("util.dots_theme_legacy").read()
+    return snapshot ~= nil and snapshot.data.theme == "pywal16"
+  end
+  if item.text == "pywal16" then
+    -- Match pywal16.core's export locations without sourcing a file during discovery.
+    for var, suffix in pairs({
+      PYWAL_CACHE_FILE = "",
+      PYWAL_CACHE_DIR = "/colors-wal.vim",
+      XDG_CACHE_HOME = "/wal/colors-wal.vim",
+      HOME = "/.cache/wal/colors-wal.vim",
+    }) do
+      local root = vim.env[var]
+      if root and vim.fn.filereadable(root .. suffix) == 1 then
+        return true
+      end
+    end
+    return false
+  end
+  return true
+end
+
 return {
   {
     "folke/snacks.nvim",
@@ -64,6 +88,9 @@ return {
       picker = {
         enabled = true,
         sources = {
+          colorschemes = {
+            transform = colorscheme_available,
+          },
           explorer = {
             hidden = true,
           },

@@ -46,7 +46,7 @@ return {
 
       local opts = {
         options = {
-          theme = "anodize",
+          theme = vim.g.colors_name == "anodize" and "anodize" or "auto",
           component_separators = { left = "", right = "" },
           section_separators = { left = "", right = "" },
           globalstatus = vim.o.laststatus == 3,
@@ -89,7 +89,7 @@ return {
             Snacks.profiler.status(),
             {
               function()
-                return "  " .. require("dap").status()
+                return require("util.dots_config").icon({ "lualine", "debug" }, "  ") .. require("dap").status()
               end,
               cond = function()
                 return package.loaded["dap"] and require("dap").status() ~= ""

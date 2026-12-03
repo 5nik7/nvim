@@ -5,7 +5,7 @@ local states = {}
 -- Durations are in seconds; the palette is interpolated at 15 frames per second.
 local cycle_duration = 5
 local frame_interval = math.floor(1000 / 15)
--- A full palette spans three header diagonals. Increase this for wider color bands.
+-- Increase this for wider animated color bands.
 local gradient_spread = 7
 -- Terminal cells are roughly twice as tall as they are wide.
 local row_height = 2
@@ -23,15 +23,41 @@ local function blend(a, b, amount)
   return result
 end
 
+local function valid_color(color)
+  return type(color) == "string" and color:match("^#%x%x%x%x%x%x$") ~= nil
+end
+
 local function load_colors(state)
+  local header = require("util.dots_config").dashboard()
+  state.base = vim.api.nvim_get_hl(0, { name = "SnacksDashboardHeader", link = false })
+  if state.mode == "solid" then
+    state.color = valid_color(header.color) and header.color
+      or state.base.fg
+      or vim.api.nvim_get_hl(0, { name = "Normal", link = false }).fg
+      or (vim.o.background == "light" and 0x000000 or 0xffffff)
+    return
+  end
+  local colors = header.gradient
+  if
+    type(colors) ~= "table"
+    or not vim.islist(colors)
+    or #colors < 2
+    or #colors > 256
+    or not vim.iter(colors):all(valid_color)
+  then
+    colors = require("util.dots_theme").gradient_colors()
+  end
   state.palette = {}
-  for _, color in ipairs(require("util.dots_theme").gradient_colors()) do
+  for _, color in ipairs(colors) do
     state.palette[#state.palette + 1] = rgb(color)
   end
-  state.base = vim.api.nvim_get_hl(0, { name = "SnacksDashboardHeader", link = false })
 end
 
 local function paint(state)
+  if state.mode == "solid" then
+    vim.api.nvim_set_hl(0, state.prefix, vim.tbl_extend("force", state.base, { fg = state.color }))
+    return
+  end
   local elapsed = state.elapsed + (state.started and (uv.hrtime() - state.started) / 1e9 or 0)
   local phase = elapsed / cycle_duration
   local diagonal = math.max(1, state.width - 1 + (state.height - 1) * row_height)
@@ -40,7 +66,8 @@ local function paint(state)
     -- Delay each cell along the bottom-left -> top-right diagonal. Hold the first
     -- theme color until the first color wave reaches the cell.
     -- Advancing time follows the palette order while the bands travel up/right.
-    local offset = (math.max(0, phase - position / gradient_spread) % 1) * #state.palette
+    local offset = state.mode == "static" and position * (#state.palette - 1)
+      or (math.max(0, phase - position / gradient_spread) % 1) * #state.palette
     local index = math.floor(offset)
     local color = blend(state.palette[index + 1], state.palette[(index + 1) % #state.palette + 1], offset - index)
     local highlight = vim.tbl_extend("force", state.base, {
@@ -73,7 +100,7 @@ local function pause(state)
 end
 
 local function refresh(state)
-  if state.closed then
+  if state.closed or not state.timer then
     return
   end
   if not visible(state) then
@@ -97,27 +124,32 @@ local function refresh(state)
   end
 end
 
-local function attach(buf)
+local function attach(buf, mode)
   local state = {
     buf = buf,
+    mode = mode,
     prefix = "DashboardGradient" .. buf .. "Row",
     width = 0,
     height = 0,
     cells = {},
     elapsed = 0,
-    timer = assert(uv.new_timer()),
+    timer = mode == "animated" and uv.new_timer() or nil,
   }
   states[buf] = state
-  load_colors(state)
   local group = vim.api.nvim_create_augroup("dashboard_gradient_" .. buf, { clear = true })
 
-  local function close()
+  function state.close()
     if state.closed then
       return
     end
     pause(state)
     state.closed = true
-    state.timer:close()
+    if state.timer then
+      state.timer:close()
+    end
+    if state.mode == "solid" then
+      vim.api.nvim_set_hl(0, state.prefix, {})
+    end
     states[buf] = nil
     for _, cell in ipairs(state.cells) do
       vim.api.nvim_set_hl(0, cell.hl, {})
@@ -125,15 +157,17 @@ local function attach(buf)
     vim.api.nvim_del_augroup_by_id(group)
   end
 
-  vim.api.nvim_create_autocmd({ "BufWinEnter", "BufWinLeave", "TabEnter", "WinClosed" }, {
-    group = group,
-    callback = function()
-      -- Window/tab changes must finish before testing whether the buffer is visible.
-      vim.schedule(function()
-        refresh(state)
-      end)
-    end,
-  })
+  if state.timer then
+    vim.api.nvim_create_autocmd({ "BufWinEnter", "BufWinLeave", "TabEnter", "WinClosed" }, {
+      group = group,
+      callback = function()
+        -- Window/tab changes must finish before testing whether the buffer is visible.
+        vim.schedule(function()
+          refresh(state)
+        end)
+      end,
+    })
+  end
   vim.api.nvim_create_autocmd("ColorScheme", {
     group = group,
     callback = function()
@@ -141,8 +175,8 @@ local function attach(buf)
       paint(state)
     end,
   })
-  vim.api.nvim_create_autocmd({ "BufDelete", "BufWipeout" }, { group = group, buffer = buf, callback = close })
-  vim.api.nvim_create_autocmd("VimLeavePre", { group = group, callback = close })
+  vim.api.nvim_create_autocmd({ "BufDelete", "BufWipeout" }, { group = group, buffer = buf, callback = state.close })
+  vim.api.nvim_create_autocmd("VimLeavePre", { group = group, callback = state.close })
   return state
 end
 
@@ -150,11 +184,25 @@ end
 ---@return snacks.dashboard.Item
 function M.section(dashboard)
   local header = dashboard.opts.preset.header
-  if vim.g.snacks_animate == false then
+  local mode = require("util.dots_config").dashboard().mode
+  if mode ~= "static" and mode ~= "solid" then
+    mode = vim.g.snacks_animate == false and "plain" or "animated"
+  end
+  local state = states[dashboard.buf]
+  if state and state.mode ~= mode then
+    state.close()
+    state = nil
+  end
+  if mode == "plain" then
     return { header = header, padding = 1 }
   end
 
-  local state = states[dashboard.buf] or attach(dashboard.buf)
+  state = state or attach(dashboard.buf, mode)
+  load_colors(state)
+  if mode == "solid" then
+    paint(state)
+    return { text = { { header, hl = state.prefix } }, padding = 1 }
+  end
   for _, cell in ipairs(state.cells) do
     vim.api.nvim_set_hl(0, cell.hl, {})
   end

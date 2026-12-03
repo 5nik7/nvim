@@ -8,11 +8,11 @@ local function plugin()
 end
 
 function M.reload(_force)
+  require("util.dots_config").refresh()
   local anodize = plugin()
   if not anodize then
     return false, "Anodize.nvim unavailable"
   end
-  require("util.dots_config").refresh()
   return anodize.reload()
 end
 
@@ -45,15 +45,14 @@ function M.startup()
   M.install()
   -- LazyVim can call its colorscheme callback before the start-plugin pass.
   local ok, lazy = pcall(require, "lazy")
-  if ok then
+  if ok and require("plugins.anodize")[1].enabled then
     pcall(lazy.load, { plugins = { "anodize" } })
   end
-  if plugin() then
-    vim.cmd.colorscheme("anodize")
-  else
-    vim.notify("Anodize.nvim unavailable; set ANODIZE_NVIM_DIR or create ~/repos/Anodize.nvim", vim.log.levels.WARN)
-    vim.cmd.colorscheme("habamax")
+  if plugin() and pcall(vim.cmd.colorscheme, "anodize") then
+    return
   end
+  vim.notify("Anodize.nvim unavailable; check ANODIZE_NVIM_DIR or ~/repos/Anodize.nvim", vim.log.levels.WARN)
+  vim.cmd.colorscheme("habamax")
 end
 
 -- Raw native colors remain available to legacy/private consumers, data only.

@@ -391,9 +391,24 @@ palette-backed theme while retaining the existing layout and mode labels.
 
 The bufferline row, matching separators, and inactive tabs (including buffers visible in other windows) use Anodize's `dark_background`. Selected-tab backgrounds and text/diagnostic styling retain bufferline's defaults. These preferences follow theme reloads and apply only while Anodize is active. The personal `SnacksBackdrop` highlight also uses `dark_background`; Snacks versions that generate their own backdrop groups control those separately.
 
-The dashboard animation is unchanged. Its bridge reads info, hint, warning, error
-and accent roles; inactive Anodize falls back to current diagnostic/dashboard
-highlights. Repainting preserves animation phase, direction and timing. Legacy
+The dashboard header defaults to a five-second animated gradient of the theme's
+info, hint, warning, error and accent colors. With Dots installed, set
+`nvim.dashboard.header.mode` to `animated`, `static` or `solid`.
+`nvim.dashboard.header.gradient` accepts `spectrum`, `cool`, `warm` or a JSON
+array of color stops in display order. `nvim.dashboard.header.color` selects
+the solid foreground and defaults to `accent`.
+
+```sh
+dots config set nvim.dashboard.header.mode static
+dots config set nvim.dashboard.header.gradient '["accent", "#80c0ff"]'
+```
+
+Static and solid headers use no animation timer. With animations disabled,
+the animated mode displays the usual plain Snacks header. Without Dots
+preferences, the animated spectrum uses the active editor palette. Without
+Anodize, it follows the editor's diagnostic and dashboard highlights, with
+the normal text color as fallback. Repainting preserves animation phase,
+direction and timing. Legacy
 `options(opts)` and `pywal_colors()` remain data-only compatibility helpers backed
 by a separate bounded raw reader; they do not activate native schemes.
 

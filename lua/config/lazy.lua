@@ -25,7 +25,9 @@ require("lazy").setup({
     { import = "plugins" },
     -- Apply capability policy after LazyVim extras and local specifications.
     { import = "config.portability" },
+    { import = "config.icon_providers" },
   },
+  ui = { icons = require("util.dots_config").lazy_icons() },
   defaults = {
     lazy = true,
     version = false, -- always use the latest git commit

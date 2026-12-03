@@ -1,7 +1,9 @@
+local dir = vim.env.ANODIZE_NVIM_DIR or vim.fn.expand("~/repos/Anodize.nvim")
 return {
   {
-    dir = vim.env.ANODIZE_NVIM_DIR or vim.fn.expand("~/repos/Anodize.nvim"),
+    dir = dir,
     name = "anodize",
+    enabled = vim.fn.filereadable(dir .. "/lua/anodize/init.lua") == 1,
     lazy = false,
     priority = 1000,
     opts = {

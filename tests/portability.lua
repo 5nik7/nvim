@@ -146,6 +146,37 @@ package.preload["catppuccin.palettes"] = function()
   error("eager palette import")
 end
 check(type(dofile("lua/plugins/catppuccin.lua")) == "table", "theme discovery before installation")
+
+-- Snacks previews every listed colorscheme, including the first result on open.
+local schemes = dofile("lua/plugins/snacks.lua")[1].opts.picker.sources.colorschemes
+local function listed(name)
+  return schemes.transform({ text = name }) ~= false
+end
+local snapshot
+local legacy = require("util.dots_theme_legacy")
+local read = legacy.read
+legacy.read = function()
+  return snapshot
+end
+check(not listed("dots-pywal16"), "picker skips Dots Pywal without a snapshot")
+snapshot = { data = { theme = "catppuccin" } }
+check(not listed("dots-pywal16") and listed("habamax"), "picker filters only the unavailable Dots scheme")
+snapshot.data.theme = "pywal16"
+check(listed("dots-pywal16"), "picker offers Dots Pywal for its selected snapshot")
+legacy.read = read
+local filereadable = vim.fn.filereadable
+local export_path
+rawset(vim.fn, "filereadable", function(path)
+  return path == export_path and 1 or 0
+end)
+check(not listed("pywal16"), "picker skips native Pywal without a wal export")
+local previous_export = vim.env.PYWAL_CACHE_FILE
+vim.env.PYWAL_CACHE_FILE = "/test/wal export.vim"
+export_path = vim.env.PYWAL_CACHE_FILE
+check(listed("pywal16"), "picker offers native Pywal for a readable export")
+vim.env.PYWAL_CACHE_FILE = previous_export
+rawset(vim.fn, "filereadable", filereadable)
+
 ---@type snacks.Config
 local dashboard_opts = dofile("lua/plugins/dashboard.lua")[1].opts
 local dashboard = dashboard_opts.dashboard.formats.file
