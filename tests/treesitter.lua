@@ -9,17 +9,26 @@ end
 local calls = {}
 local process = {}
 local target = "aarch64-unknown-linux-android24\n"
+local probe_delay_ms = 0
+local probe_code = 0
 local function system(cmd, opts, callback)
   calls[#calls + 1] = { cmd = cmd, opts = opts, callback = callback }
   if cmd[2] == "-dumpmachine" then
     return {
       wait = function()
-        return { code = 0, stdout = target }
+        -- A timed-out probe may have produced output before it was stopped.
+        return { code = probe_delay_ms > opts.timeout and 124 or probe_code, stdout = target }
       end,
     }
   end
   return process
 end
+
+local function timeout_warnings()
+  local _, warnings = vim.fn.execute("messages"):gsub("Android target check timed out", "")
+  return warnings
+end
+
 local original_env = vim.fn.environ()
 vim.env.CC, vim.env.CFLAGS = nil, nil
 
@@ -64,7 +73,26 @@ for _, name in ipairs({ "Termux", "Linux", "WSL", "Windows" }) do
   check(calls[#calls].opts.env.CFLAGS:sub(-#custom_flags) == custom_flags, name .. ": explicit flags keep precedence")
   if name == "Termux" then
     check(calls[#calls - 1].cmd[1] == "/compiler with spaces/clang", "selected compiler path retains spaces")
-    check(calls[#calls - 1].opts.timeout == 1000, "compiler probe is bounded")
+    probe_delay_ms = 1200
+    vim.system(cmd, opts)
+    check(calls[#calls].opts.env.CFLAGS == "--target=aarch64-unknown-linux-android24 -O2", "slow probe succeeds")
+    check(calls[#calls - 1].opts.timeout == 3000, "compiler probe is bounded to three seconds")
+    probe_delay_ms = 0
+    probe_code = 1
+    vim.system(cmd, opts)
+    check(calls[#calls].opts.env.CFLAGS == "-O2", "failed probe output is ignored")
+    check(timeout_warnings() == 0, "slow success and ordinary failures do not warn about timeouts")
+    probe_code = 0
+
+    probe_delay_ms = 3100
+    vim.system(cmd, opts, callback)
+    check(calls[#calls].opts.env.CFLAGS == "-O2", "timeout preserves flags and ignores partial output")
+    check(calls[#calls].callback == callback, "timeout preserves the build callback")
+    check(timeout_warnings() == 1, "timeout appears in :messages")
+    vim.system(cmd)
+    check(calls[#calls].opts.env.CFLAGS == nil, "timeout does not invent compiler flags")
+    check(timeout_warnings() == 1, "repeated timeouts warn only once")
+    probe_delay_ms = 0
   end
   vim.env.CFLAGS = "-O3"
   vim.system(cmd)
@@ -106,4 +134,4 @@ end
 local after_env = vim.fn.environ()
 after_env.CC, after_env.CFLAGS = original_env.CC, original_env.CFLAGS
 check(vim.deep_equal(original_env, after_env), "helper never changes the editor environment")
-print("PASS: " .. count .. " Tree-sitter subprocess assertions")
+print("\nPASS: " .. count .. " Tree-sitter subprocess assertions")

@@ -295,11 +295,14 @@ resolve different revisions. CI retains its resolved lockfile with the logs.
 Neovim, language runtimes, Mason tools, and native Termux packages have separate
 update lifecycles. Re-run checks after updates.
 
-If a Termux parser update previously failed with `Unversioned target triples are
-not supported!` (often shown first as `Failed to compile parser` for Tera), restart
-Neovim to load the build fix, then run `:TSUpdate tera`. Use `:TSLog` to inspect the
-full compiler diagnostic if a build still fails. The fix keeps Tera enabled and
-does not pin parser revisions or suppress build failures.
+If a Termux parser update fails with `Unversioned target triples are not supported!`,
+restart Neovim and retry the affected parser. For example, run `:TSUpdate go` for
+Go or `:TSUpdate tera` for Tera. Leave the working parser installed while retrying.
+
+Native Termux builds allow up to three seconds for the compiler to report its
+Android target. If the check times out, Neovim warns once per session in
+`:messages` and the build continues with the existing compiler flags. Check
+`:TSLog` in the same session for the full build diagnostic.
 
 ## Validation
 

@@ -109,6 +109,29 @@ not promise exact native-plugin syntax highlighting.
 
 The parent's five-sample minimal-editor benchmark measured median 65.59 ms for Anodize standalone and 75.65 ms with the shared Dots startup bridge. These include process startup and configured highlights, not the full LazyVim plugin set; ordinary device-load variation applies.
 
+## Termux Tree-sitter compiler timeout (2026-12-14)
+
+Tested on Android ARM64 with Neovim 0.13.0, Tree-sitter CLI 0.27.3, Clang 21.1.8
+and nvim-treesitter `194492ac`. The Go grammar update from `8a58344a` to
+`228db229` triggered a native rebuild. The original session recorded the
+unversioned Android target error but did not record the compiler check result.
+
+With copied plugins, grammar and parser files in isolated HOME and XDG directories,
+the Lazy build hook reproduced the error when a 1.2-second delay exceeded the
+old one-second limit. With the new three-second limit, the same check returned
+`aarch64-unknown-linux-android24`. The parser built, loaded and parsed a Go sample
+without errors. A 3.3-second delay triggered the warning in `:messages`, preserved
+the compiler diagnostic and left the previous parser and revision intact.
+
+The live Go-only retry received HTTP 403 from the archive download. For that
+session, `:TSUpdate go` used a temporary copy of the cached grammar after the
+source files were verified against the Git blob IDs at the requested revision.
+A fresh headless session parsed the Go sample with nine highlight captures.
+Repeating `:TSUpdate go` reported the parser current and changed no files.
+
+The Tree-sitter and portability suites passed 99 and 45 assertions respectively.
+The timeout change was tested natively on Termux only.
+
 ## Tree-sitter parser builds (2026-11-12)
 
 Implemented a scoped subprocess environment in `lua/util/treesitter.lua`, enabled
@@ -124,9 +147,9 @@ asks the selected compiler for its native target with `-dumpmachine` and supplie
 that target through the build child's `CFLAGS`. It preserves compiler optimization
 and PIC defaults, appends existing user flags last, and leaves WebAssembly builds
 alone. Custom `CC` shell expressions and unrecognized/failed compiler probes pass
-through unchanged. The probe is bounded to one second and runs only during builds;
-ten native probes measured 83.27 ms median and 132.19 ms maximum, with no startup
-probe or persistent cache.
+through unchanged. The original probe ran only during builds with a one-second
+limit. Ten native probes measured 83.27 ms median and 132.19 ms maximum, with no
+startup probe or persistent cache.
 
 Build/generate children receive plain-output environment settings before
 nvim-treesitter forwards their diagnostics to `:messages`, Noice and `:TSLog`.

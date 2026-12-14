@@ -11,6 +11,7 @@ function M.setup()
   local system = vim.system
   local platform = require("util.platform")
   local termux = platform.detect().termux
+  local warned_timeout = false
 
   ---@param cmd string[]
   ---@param opts? vim.SystemOpts
@@ -38,11 +39,17 @@ function M.setup()
           local ok, result = pcall(function()
             return system({ compiler, "-dumpmachine" }, {
               text = true,
-              timeout = 1000,
+              timeout = 3000,
               env = opts.env,
               clear_env = opts.clear_env,
             }):wait()
           end)
+          if ok and result.code == 124 and not warned_timeout then
+            warned_timeout = true
+            vim.api.nvim_echo({
+              { "Tree-sitter Android target check timed out. Using existing compiler flags.", "WarningMsg" },
+            }, true, {})
+          end
           local target = ok and result.code == 0 and (result.stdout or ""):match("^%s*([%w_.%-]+)%s*$")
           if target and (target:match("%-android%d+$") or target:match("%-androideabi%d+$")) then
             local flags = opts.env.CFLAGS or (not opts.clear_env and vim.env.CFLAGS) or ""
