@@ -19,3 +19,8 @@ vim.api.nvim_create_autocmd({ "InsertEnter", "WinLeave" }, {
 vim.api.nvim_create_user_command("DotsKeys", function()
   require("util.dots_keys").open()
 end, { desc = "Browse effective keybindings for this Neovim buffer" })
+
+-- Most Neovim launches have no role in the Codex draft editor.
+if vim.env.TMUX and vim.env.TMUX_PANE and (vim.v.argv[#vim.v.argv] or ""):match("/editor/[^/]+%.md$") then
+  require("util.codex_editor").setup()
+end
