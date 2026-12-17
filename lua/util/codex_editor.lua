@@ -77,8 +77,13 @@ function M.setup()
     if mode == last then
       return
     end
+    -- The pane option already redraws the status. Only entry and exit need
+    -- a new process inventory to establish or retire the editor PID.
+    local argv = { "tmux", "set-option", "-p", "-t", pane, key, pid .. ":" .. mode }
+    if not last then
+      vim.list_extend(argv, { ";", "set-option", "-g", "@dots-status-revision", pid .. "1" })
+    end
     last = mode
-    local argv = { "tmux", "set-option", "-p", "-t", pane, key, pid .. ":" .. mode, ";", "refresh-client", "-S" }
     local ok, result = pcall(
       vim.system,
       argv,
@@ -102,7 +107,13 @@ function M.setup()
         pcall(job.wait, job)
       end
       local own = "#{m/r:^" .. pid .. ":,#{" .. key .. "}}"
-      local clear = "set-option -pu -t " .. pane .. " " .. key .. " ; refresh-client -S"
+      local clear = "set-option -pu -t "
+        .. pane
+        .. " "
+        .. key
+        .. " ; set-option -g @dots-status-revision "
+        .. pid
+        .. "0"
       -- Leave cleanup to tmux so editor exit cannot cancel a busy server's
       -- update. The PID guard protects an editor that has already replaced us.
       pcall(vim.fn.jobstart, { "tmux", "if-shell", "-F", "-t", pane, own, clear }, { detach = true })
