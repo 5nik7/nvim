@@ -121,6 +121,7 @@ function M.setup()
   })
   -- LazyVim may load this after VimEnter.
   publish()
+  return editor
 end
 
 return M

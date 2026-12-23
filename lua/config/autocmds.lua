@@ -21,6 +21,11 @@ vim.api.nvim_create_user_command("DotsKeys", function()
 end, { desc = "Browse effective keybindings for this Neovim buffer" })
 
 -- Most Neovim launches have no role in the Codex draft editor.
+local draft
 if vim.env.TMUX and vim.env.TMUX_PANE and (vim.v.argv[#vim.v.argv] or ""):match("/editor/[^/]+%.md$") then
-  require("util.codex_editor").setup()
+  draft = require("util.codex_editor").setup()
+end
+
+if vim.env.TERMUX_VERSION and vim.env.TERMUX_APP__PID and vim.system and vim.uv then
+  require("util.termux_editor").setup(draft)
 end
