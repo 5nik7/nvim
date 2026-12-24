@@ -173,6 +173,15 @@ package manager. Availability in Mason does not guarantee availability on Androi
 | Nushell                 | `nu` (also supplies the language server)          | Nushell runtime                                                                                          |
 | Git / navigation        | Git, `rg`, `fd`                                   | Optional `lazygit`                                                                                       |
 
+Keep `lang.typescript.vtsls` selected when using LazyVim's Vue extra. The extra
+adds Vue files and the Vue TypeScript plugin to `vtsls` during LSP setup.
+
+The Eclipse JDTLS 1.64.0 distribution needs Java 25 to start. To use a separate
+JDK for the language server, put its home at `stdpath("data")/jdtls/jdk` so that
+`bin/java` (Windows `bin/java.exe`) is inside it. Neovim passes that executable
+only to JDTLS. Without it, the launcher uses its usual Java selection. Termux
+always uses the native launcher and runtime.
+
 Browser Markdown preview installs JavaScript dependencies through npm instead of a
 platform-specific bundled executable. If you add Node/npm later, restart and run
 `:Lazy build markdown-preview.nvim`. A working browser/open command is still needed;

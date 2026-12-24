@@ -2,6 +2,17 @@ local platform = require("util.platform")
 local tools = require("util.tools")
 local termux = platform.detect().termux
 
+-- JDTLS can require a newer JDK than the project uses.
+local function jdtls_java()
+  if not termux then
+    local binary = platform.detect().windows and "java.exe" or "java"
+    local java = vim.fs.joinpath(vim.fn.stdpath("data"), "jdtls", "jdk", "bin", binary)
+    if platform.has(java) then
+      return java
+    end
+  end
+end
+
 -- This module is imported last, after extras have contributed dependencies/options.
 return {
   { "mason-org/mason.nvim", enabled = not termux },
@@ -52,11 +63,15 @@ return {
     "mfussenegger/nvim-jdtls",
     optional = true,
     cond = function()
-      return platform.tool("jdtls") ~= nil and platform.has("java")
+      return platform.tool("jdtls") ~= nil and (platform.has("java") or jdtls_java() ~= nil)
     end,
     opts = function(_, opts)
-      -- Only inject Lombok when it actually exists (native jdtls need not use Mason).
       opts.cmd = { platform.tool("jdtls") or "jdtls" }
+      local java = jdtls_java()
+      if java then
+        opts.cmd[#opts.cmd + 1] = "--java-executable=" .. java
+      end
+      -- Only inject Lombok when it actually exists (native jdtls need not use Mason).
       local lombok = vim.fs.joinpath(vim.fn.stdpath("data"), "mason", "share", "jdtls", "lombok.jar")
       if not termux and vim.uv.fs_stat(lombok) then
         opts.cmd[#opts.cmd + 1] = "--jvm-arg=-javaagent:" .. lombok

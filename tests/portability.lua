@@ -183,17 +183,26 @@ local dashboard = dashboard_opts.dashboard.formats.file
 local parts = dashboard({ file = [[C:\Users\Test User\project\main.lua]] }, { width = 120 })
 check(parts[#parts][1] == "main.lua", "Windows dashboard filename")
 
-vim.env.TERMUX_VERSION = "test"
-local specs = {}
-for _, spec in ipairs(dofile("lua/config/portability.lua")) do
-  specs[spec[1]] = spec
+local function portability_specs()
+  local specs = {}
+  for _, spec in ipairs(dofile("lua/config/portability.lua")) do
+    specs[spec[1]] = spec
+  end
+  return specs
 end
+
+vim.env.TERMUX_VERSION = "test"
+local specs = portability_specs()
 check(specs["mason-org/mason.nvim"].enabled == false, "Termux disables Mason dependency")
 check(specs["mason-org/mason-lspconfig.nvim"].enabled == false, "Termux disables Mason LSP dependency")
 opts = { ensure_installed = { "lua", "python" } }
 specs["nvim-treesitter/nvim-treesitter"].opts(nil, opts)
 check(#opts.ensure_installed == 0, "missing parser prerequisites override extra install lists")
 check(specs["mfussenegger/nvim-jdtls"].cond() == false, "Java skipped without native launcher")
+local jdk_bin = vim.fs.joinpath(vim.fn.stdpath("data"), "jdtls", "jdk", "bin")
+available.jdtls = true
+available[vim.fs.joinpath(jdk_bin, "java")] = true
+check(not specs["mfussenegger/nvim-jdtls"].cond(), "Termux ignores desktop JDK")
 check(specs["mrcjkb/rustaceanvim"].cond() == false, "Rust skipped without analyzer")
 opts = { adapters = { ["rustaceanvim.neotest"] = {}, ["neotest-python"] = {} } }
 specs["nvim-neotest/neotest"].opts(nil, opts)
@@ -203,6 +212,18 @@ check(
 )
 vim.env.TERMUX_VERSION = nil
 windows = true
+local jdtls = portability_specs()["mfussenegger/nvim-jdtls"]
+local java = vim.fs.joinpath(jdk_bin, "java.exe")
+available[java] = true
+check(jdtls.cond(), "private JDK works without Java on PATH")
+available.java = true
+opts = {}
+jdtls.opts(nil, opts)
+check(opts.cmd[2] == "--java-executable=" .. java, "private JDK takes precedence for JDTLS")
+available[java] = nil
+jdtls.opts(nil, opts)
+check(jdtls.cond() and not table.concat(opts.cmd):find("--java-executable", 1, true), "default Java fallback")
+
 local stat = vim.uv.fs_stat
 local library_exists = true
 available.codelldb = true
