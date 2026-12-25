@@ -1,6 +1,8 @@
 local platform = require("util.platform")
 local tools = require("util.tools")
 local termux = platform.detect().termux
+-- Set by scripts/check.py: Mason downloads started in a headless test would be aborted on exit.
+local skip_mason_installs = vim.env.NVIM_PORTABILITY_SKIP_MASON_INSTALL == "1"
 
 -- JDTLS can require a newer JDK than the project uses.
 local function jdtls_java()
@@ -15,7 +17,15 @@ end
 
 -- This module is imported last, after extras have contributed dependencies/options.
 return {
-  { "mason-org/mason.nvim", enabled = not termux },
+  {
+    "mason-org/mason.nvim",
+    enabled = not termux,
+    opts = function(_, opts)
+      if skip_mason_installs then
+        opts.ensure_installed = {}
+      end
+    end,
+  },
   { "mason-org/mason-lspconfig.nvim", enabled = not termux },
   {
     "neovim/nvim-lspconfig",
@@ -94,8 +104,18 @@ return {
     end,
   },
   {
+    "linux-cultist/venv-selector.nvim",
+    optional = true,
+    -- It reports an error on every Python buffer when fd is missing.
+    cond = function()
+      return platform.has("fd") or platform.has("fdfind")
+    end,
+  },
+  {
     "mrcjkb/rustaceanvim",
     optional = true,
+    -- rustaceanvim 9 requires Neovim 0.12; 8.x is the last release for 0.11.
+    version = vim.fn.has("nvim-0.12") == 0 and "^8" or nil,
     cond = function()
       return platform.tool("rust-analyzer") ~= nil
     end,

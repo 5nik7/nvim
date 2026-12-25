@@ -9,6 +9,18 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+# Neovim 0.12+ reports E151 when a plugin's doc/ folder has no help files
+# (log-highlight.nvim ships only images there). Lazy logs it as a docs error.
+NO_HELP = re.compile(r"E151: No match: (.+?)[\\/]\*\*")
+
+
+def harmless(line):
+    match = NO_HELP.search(line)
+    if not match:
+        return False
+    docs = Path(match.group(1))
+    return docs.is_dir() and not any(docs.rglob("*.txt"))
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -38,13 +50,17 @@ def main():
     env = os.environ.copy()
     # Keep the original installation entirely separate, including on Windows.
     with tempfile.TemporaryDirectory(prefix="nvim portability ") as temporary:
-        root = Path(temporary)
+        # Expand 8.3 short names such as RUNNER~1 in %TEMP% on Windows runners.
+        # Neovim 0.11's :helptags treats "~" as a wildcard and cannot match them.
+        root = Path(temporary).resolve()
         for kind in ("CONFIG", "DATA", "STATE", "CACHE"):
             env[f"XDG_{kind}_HOME"] = str(root / kind.lower())
         env["NVIM_APPNAME"] = "nvim"
         env.pop("VIMINIT", None)
         env.pop("EXINIT", None)
         env.pop("NVIM", None)
+        # Mason downloads started at startup would be aborted by +qa and report errors.
+        env["NVIM_PORTABILITY_SKIP_MASON_INSTALL"] = "1"
         paths = subprocess.run(
             [
                 nvim,
@@ -101,9 +117,12 @@ def main():
             )
             text = result.stdout + result.stderr
             (output / f"{label}.log").write_text(text, encoding="utf-8")
+            scanned = "\n".join(
+                line for line in text.splitlines() if not harmless(line)
+            )
             if result.returncode != expected or re.search(
                 r"(?:Error detected while processing|Failed to (?:run|load)|E\d{3}:)",
-                text,
+                scanned,
             ):
                 print(text[-16000:])
                 raise RuntimeError(f"{label} failed; see {output}")

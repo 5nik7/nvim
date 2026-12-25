@@ -14,7 +14,12 @@ vim.schedule(function()
     local platform = require("util.platform")
     local notifications, errors, features = {}, {}, {}
     assert(config.plugins.catppuccin, "Catppuccin spec missing")
-    assert(vim.g.colors_name and vim.g.colors_name:match("catppuccin"), "theme did not load")
+    -- Anodize.nvim is a local plugin; without it the config falls back to habamax.
+    local theme = config.plugins.anodize and "anodize" or "habamax"
+    assert(
+      vim.g.colors_name == theme,
+      "theme did not load: expected " .. theme .. ", got " .. tostring(vim.g.colors_name)
+    )
     if platform.detect().termux then
       assert(not config.plugins["mason.nvim"], "extras re-enabled Mason on Termux")
       assert(not config.plugins["mason-lspconfig.nvim"], "extras re-enabled Mason LSP on Termux")
