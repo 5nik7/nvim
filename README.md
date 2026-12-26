@@ -173,8 +173,13 @@ package manager. Availability in Mason does not guarantee availability on Androi
 | Nushell                 | `nu` (also supplies the language server)          | Nushell runtime                                                                                          |
 | Git / navigation        | Git, `rg`, `fd`                                   | Optional `lazygit`                                                                                       |
 
-Keep `lang.typescript.vtsls` selected when using LazyVim's Vue extra. The extra
-adds Vue files and the Vue TypeScript plugin to `vtsls` during LSP setup.
+Keep `lang.typescript.vtsls` selected when using LazyVim's Vue extra. On Termux,
+`vtsls` uses the optional npm packages `@angular/language-server`,
+`typescript-svelte-plugin`, and `@vue/language-server` when installed under
+`$PREFIX/lib/node_modules`. An exported `npm_config_prefix` or `NPM_CONFIG_PREFIX`
+overrides `$PREFIX` for these lookups. Missing packages are skipped. Angular needs
+`ngserver` on PATH. Svelte also accepts `node_modules/.bin/svelteserver` in the
+project root. Restart Neovim after installing tools.
 
 The Eclipse JDTLS 1.64.0 distribution needs Java 25 to start. To use a separate
 JDK for the language server, put its home at `stdpath("data")/jdtls/jdk` so that

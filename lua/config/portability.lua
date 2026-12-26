@@ -29,6 +29,7 @@ return {
   { "mason-org/mason-lspconfig.nvim", enabled = not termux },
   {
     "neovim/nvim-lspconfig",
+    init = termux and tools.setup_termux_ts_plugins or nil,
     opts = function(_, opts)
       tools.configure_servers(opts)
     end,

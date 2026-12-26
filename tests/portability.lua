@@ -195,6 +195,86 @@ vim.env.TERMUX_VERSION = "test"
 local specs = portability_specs()
 check(specs["mason-org/mason.nvim"].enabled == false, "Termux disables Mason dependency")
 check(specs["mason-org/mason-lspconfig.nvim"].enabled == false, "Termux disables Mason LSP dependency")
+local lsp = specs["neovim/nvim-lspconfig"]
+local warned = {}
+local function mason_path(pkg, path, options)
+  if not options or options.warn ~= false then
+    warned[#warned + 1] = pkg
+  end
+  return "/mason/packages/" .. pkg .. path
+end
+lazyvim.get_pkg_path = mason_path
+lsp.init()
+lsp.init()
+local plugins = {
+  {
+    name = "@angular/language-server",
+    location = lazyvim.get_pkg_path("angular-language-server", "/node_modules/@angular/language-server"),
+  },
+  {
+    name = "typescript-svelte-plugin",
+    location = lazyvim.get_pkg_path("svelte-language-server", "/node_modules/typescript-svelte-plugin"),
+  },
+  {
+    name = "@vue/typescript-plugin",
+    location = lazyvim.get_pkg_path("vue-language-server", "/node_modules/@vue/language-server"),
+    languages = { "vue" },
+  },
+  { name = "custom", location = "/custom/plugin" },
+}
+lazyvim.get_pkg_path("other", "/node_modules/other")
+lazyvim.get_pkg_path("vue-language-server", "/other")
+check(
+  vim.deep_equal(warned, { "other", "vue-language-server" }),
+  "only framework lookups skip Mason warnings on Termux"
+)
+local vue = vim.fs.joinpath(vim.fn.stdpath("data"), "npm prefix", "lib", "node_modules", "@vue/language-server")
+local prefix = vim.env.npm_config_prefix
+vim.env.npm_config_prefix = vim.fs.joinpath(vim.fn.stdpath("data"), "npm prefix")
+rawset(vim.fn, "filereadable", function(path)
+  return path == vim.fs.joinpath(vue, "package.json") and 1 or 0
+end)
+local tsserver = { globalPlugins = plugins }
+lsp.opts(nil, { servers = { vtsls = { settings = { vtsls = { tsserver = tsserver } } } } })
+rawset(vim.fn, "filereadable", filereadable)
+vim.env.npm_config_prefix = prefix
+check(
+  #tsserver.globalPlugins == 2 and tsserver.globalPlugins[2].name == "custom",
+  "skip only missing framework plugins"
+)
+local plugin = tsserver.globalPlugins[1]
+check(plugin.location == vue and plugin.languages[1] == "vue", "use native npm location and retain Vue options")
+check(lazyvim.get_pkg_path == mason_path, "restore LazyVim lookup after merging server options")
+
+-- These lspconfig launchers construct their command at runtime.
+local function launch()
+  error("must not start a server during setup")
+end
+local project = "/sample project"
+vim.lsp.config("angularls", { cmd = launch })
+vim.lsp.config("svelte", {
+  cmd = launch,
+  root_dir = function(_, on_dir)
+    on_dir(project)
+  end,
+})
+local servers = { angularls = {}, svelte = {} }
+lsp.opts(nil, { servers = servers })
+check(servers.angularls.enabled == false and tools.missing_servers.angularls == "ngserver", "skip missing ngserver")
+local selected
+local function select_project(dir)
+  selected = dir
+end
+servers.svelte.root_dir(1, select_project)
+check(selected == nil, "skip missing svelteserver")
+available[vim.fs.joinpath(project, "node_modules", ".bin", "svelteserver")] = true
+servers.svelte.root_dir(1, select_project)
+check(selected == project, "preserve project-local svelteserver")
+available.ngserver, available.svelteserver = true, true
+servers = { angularls = {}, svelte = {} }
+lsp.opts(nil, { servers = servers })
+check(servers.angularls.enabled ~= false and not servers.svelte.root_dir, "retain native framework launchers")
+
 opts = { ensure_installed = { "lua", "python" } }
 specs["nvim-treesitter/nvim-treesitter"].opts(nil, opts)
 check(#opts.ensure_installed == 0, "missing parser prerequisites override extra install lists")
@@ -212,6 +292,7 @@ check(
 )
 vim.env.TERMUX_VERSION = nil
 windows = true
+check(portability_specs()["neovim/nvim-lspconfig"].init == nil, "desktop keeps LazyVim package lookups")
 local jdtls = portability_specs()["mfussenegger/nvim-jdtls"]
 local java = vim.fs.joinpath(jdk_bin, "java.exe")
 available[java] = true

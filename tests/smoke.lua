@@ -67,6 +67,14 @@ vim.schedule(function()
       end
     end
     assert(config.plugins["nvim-lspconfig"]._.loaded, "LSP file events did not load")
+    if platform.detect().termux then
+      -- LazyVim skips path warnings in headless sessions. Check the merged locations directly.
+      local servers = LazyVim.opts("nvim-lspconfig").servers
+      local plugins = vim.tbl_get(servers, "vtsls", "settings", "vtsls", "tsserver", "globalPlugins") or {}
+      for _, plugin in ipairs(plugins) do
+        assert(plugin.location and vim.uv.fs_stat(plugin.location), "missing vtsls plugin path for " .. plugin.name)
+      end
+    end
     assert(vim.fn.exists(":LazyFormat") == 2, "automatic formatting was not initialized")
     lazy.load({ plugins = { "conform.nvim", "blink.cmp", "nvim-treesitter", "lualine.nvim" } })
     assert(require("conform").format, "Conform did not load")
